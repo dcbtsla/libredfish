@@ -4,7 +4,7 @@ use clap::Parser;
 use libredfish::{Endpoint, RedfishClientPool};
 
 #[derive(Parser)]
-#[command(about = "Disable SMT/Hyper-Threading on a SuperMicro machine via Redfish")]
+#[command(about = "Disable SMT/Hyper-Threading on a machine via Redfish")]
 struct Args {
     /// BMC hostname or IP address
     #[arg(long, env = "BMC_HOST")]
@@ -46,14 +46,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .and_then(|v| v.as_object())
         .ok_or("BIOS response missing 'Attributes' object")?;
 
-    // The attribute name varies by platform:
-    //   AMD: "SMTControl" (values: "Auto", "Disabled")
-    //   Intel: "Hyper_Threading_ALL__XXXX" (values: "Enable", "Disable")
+    // The attribute name varies by vendor/platform:
+    //   SuperMicro AMD: "SMTControl" (values: "Auto", "Disabled")
+    //   SuperMicro Intel: "Hyper_Threading_ALL__XXXX" (values: "Enable", "Disable")
+    //   Dell: "LogicalProc" (values: "Enabled", "Disabled")
+    //   HPE: "ProcSMT" (values: "Enabled", "Disabled")
     let smt_key = attrs
         .keys()
         .find(|k| {
             let lower = k.to_lowercase();
             lower == "smtcontrol"
+                || lower == "logicalproc"
+                || lower == "procsmt"
                 || lower.contains("hyper_threading")
                 || lower.contains("hyperthreading")
         })
@@ -70,7 +74,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut values = HashMap::new();
     values.insert(smt_key.clone(), serde_json::json!("Disabled"));
     client.set_bios(values).await?;
-    println!("Set {stmt_key} = \"Disabled\"");
+    println!("Set {smt_key} = \"Disabled\"");
 
     let pending = client.pending().await?;
     if !pending.is_empty() {
